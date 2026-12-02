@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delivery Fee</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { color-scheme: light; background: #fff; --ink:#1d2a22; --muted:#6b7a70; --line:#e2e6e3; --accent:#2f7d4f; font-family: system-ui, -apple-system, sans-serif; color: var(--ink); }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 16px; font-size: 15px; }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; font: inherit; font-size: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+  input:focus { outline: 2px solid #2f7d4f55; border-color: var(--accent); }
+  button { font: inherit; font-weight: 600; border-radius: 10px; padding: 0 18px; cursor: pointer; border: none; background: var(--accent); color: #fff; }
+  .alt { background: none; color: var(--accent); padding: 8px 0; font-weight: 500; font-size: 14px; }
+  #result { margin: 16px 0; padding: 16px; border-radius: 12px; display: none; }
+  #result.show { display: block; }
+  #result.ok { background: #eef6f0; border: 1px solid #cfe5d6; }
+  #result.no { background: #fbf3ea; border: 1px solid #f0dcc4; }
+  #result.err { background: #f6f6f6; border: 1px solid var(--line); }
+  #result .fee { font-size: 34px; font-weight: 700; line-height: 1.1; }
+  #result .zone { font-weight: 600; }
+  #result .addr { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  #map { height: 380px; border-radius: 12px; border: 1px solid var(--line); margin-top: 8px; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Delivery fee</h1>
+  <p class="sub">Enter your delivery address to see what delivery costs.</p>
+  <form id="f">
+    <input id="addr" placeholder="e.g. 75-5660 Palani Rd, Kailua-Kona" autocomplete="street-address" required>
+    <button>Check</button>
+  </form>
+  <button class="alt" id="locate" type="button">📍 Use my current location</button>
+  <div id="result" aria-live="polite"></div>
+  <div id="map"></div>
+  <p class="hint">Address not found? Tap your spot on the map instead.</p>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="zones.js"></script>
+<script>
+const map = L.map('map', { maxBounds: [[18.5, -156.6], [20.7, -154.3]], minZoom: 8 })
+  .fitBounds([[18.85, -156.15], [20.35, -154.75]]);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+
+const zoneLayer = L.layerGroup().addTo(map);
+function drawZones() {
+  zoneLayer.clearLayers();
+  for (const z of DZ.load()) {
+    L.geoJSON(z.geometry, { style: { color: z.color, weight: 1.5, fillOpacity: 0.12 }, interactive: false }).addTo(zoneLayer);
+  }
+}
+drawZones();
+window.addEventListener('storage', e => { if (e.key === DZ.KEY || e.key === null) drawZones(); });
+
+const resultEl = document.getElementById('result');
+const money = n => n === 0 ? 'Free' : '$' + n.toFixed(2).replace(/\.00$/, '');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+let pin;
+
+function show(cls, html) { resultEl.className = 'show ' + cls; resultEl.innerHTML = html; }
+
+async function quote(params) {
+  show('err', 'Checking…');
+  try {
+    let { lat, lng, address } = params, label = null;
+    if (address) {
+      const g = await DZ.geocode(address);
+      if (!g) return show('err', "We couldn't find that address. Try adding the town, or tap your spot on the map.");
+      ({ lat, lng, label } = g);
+    }
+    const z = DZ.findZone(DZ.load(), lng, lat);
+    const d = { lat, lng, label, deliverable: !!z, zone: z && { id: z.id, name: z.name, fee: Number(z.fee) } };
+    if (pin) pin.setLatLng([d.lat, d.lng]); else pin = L.marker([d.lat, d.lng]).addTo(map);
+    map.setView([d.lat, d.lng], Math.max(map.getZoom(), 12));
+    const where = d.label ? `<div class="addr">${esc(d.label)}</div>` : '';
+    if (d.deliverable) {
+      show('ok', `<div class="fee">${money(d.zone.fee)}</div><div>Delivery to <span class="zone">${esc(d.zone.name)}</span></div>${where}`);
+    } else {
+      show('no', `<div class="zone">Sorry — that's outside our delivery area.</div><div>Give us a call and we'll see what we can do.</div>${where}`);
+    }
+    window.parent?.postMessage({ type: 'delivery-quote', ...d }, '*'); // for embedding in a checkout
+  } catch {
+    show('err', 'Address lookup is unavailable right now. Tap your spot on the map instead.');
+  }
+}
+
+document.getElementById('f').addEventListener('submit', e => {
+  e.preventDefault();
+  quote({ address: document.getElementById('addr').value });
+});
+map.on('click', e => quote({ lat: e.latlng.lat, lng: e.latlng.lng }));
+document.getElementById('locate').onclick = () => {
+  if (!navigator.geolocation) return show('err', 'Location is not available on this device.');
+  show('err', 'Finding you…');
+  navigator.geolocation.getCurrentPosition(
+    p => quote({ lat: p.coords.latitude, lng: p.coords.longitude }),
+    () => show('err', 'Could not get your location. Enter your address instead.'),
+  );
+};
+</script>
+</body>
+</html>

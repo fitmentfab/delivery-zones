@@ -1,0 +1,5 @@
+.env
+node_modules
+data/zones.json.tmp
+.claude/
+.DS_Store

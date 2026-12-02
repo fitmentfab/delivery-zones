@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delivery Zones · Demo</title>
+<style>
+  :root { color-scheme: light; background: #fff; --ink:#1d2a22; --muted:#6b7a70; --line:#e2e6e3; --accent:#2f7d4f; font-family: system-ui, -apple-system, sans-serif; color: var(--ink); }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
+  nav { display: flex; align-items: center; gap: 4px; padding: 0 16px; border-bottom: 1px solid var(--line); background: #fff; flex: none; }
+  .brand { font-weight: 700; font-size: 15px; margin-right: 20px; }
+  .tab { font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); background: none; border: none; padding: 16px 14px 14px; border-bottom: 2px solid transparent; cursor: pointer; }
+  .tab:hover { color: var(--ink); }
+  .tab[aria-selected=true] { color: var(--accent); border-bottom-color: var(--accent); }
+  .tab small { display: block; font-weight: 400; font-size: 11px; margin-top: 2px; }
+  main { flex: 1; position: relative; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  iframe[hidden] { display: none; }
+</style>
+</head>
+<body>
+<nav role="tablist">
+  <span class="brand">🚚 Delivery Zones</span>
+  <button class="tab" role="tab" data-view="admin" aria-selected="true">Admin<small>Draw zones &amp; set fees</small></button>
+  <button class="tab" role="tab" data-view="customer" aria-selected="false">Customer-facing view<small>Look up a delivery fee</small></button>
+</nav>
+<main>
+  <iframe id="admin" data-src="/admin" hidden title="Admin"></iframe>
+  <iframe id="customer" data-src="/customer" title="Customer-facing view" hidden></iframe>
+</main>
+<script>
+const frames = { admin: document.getElementById('admin'), customer: document.getElementById('customer') };
+let zonesChanged = false;
+
+// Admin autosaves and pings us; refresh the customer view next time it's shown.
+window.addEventListener('message', e => { if (e.data?.type === 'zones-saved') zonesChanged = true; });
+
+function show(view) {
+  document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.view === view));
+  for (const [name, f] of Object.entries(frames)) f.hidden = name !== view;
+  // Load each view the first time it's shown (maps can't size themselves while hidden);
+  // reload the customer view if zones changed since it was last loaded.
+  const f = frames[view];
+  if (!f.src || (view === 'customer' && zonesChanged)) {
+    f.src = f.dataset.src;
+    if (view === 'customer') zonesChanged = false;
+  }
+  history.replaceState(null, '', '#' + view);
+}
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => show(t.dataset.view));
+show(location.hash === '#customer' ? 'customer' : 'admin');
+</script>
+</body>
+</html>
